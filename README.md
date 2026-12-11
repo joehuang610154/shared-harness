@@ -3,9 +3,8 @@
 A [Claude Code](https://code.claude.com) **plugin marketplace** holding harness
 content — skills, agents, and hooks — shared across my software projects.
 
-Projects opt in once. After that, pushing to `main` here reaches every project
-automatically: Claude Code background-updates installed plugins from the
-default branch.
+A project opts in once. From then on it tracks `main` here: no plugin sets a
+`version`, so Claude Code treats every new commit on `main` as a new release.
 
 ## Plugins
 
@@ -14,25 +13,21 @@ default branch.
 | `core` | Baseline harness shared across projects. `design` writes what the user says about the project into a Lean design, so Lean checks it holds together. `do` implements one system of that design with TDD. `commit` makes one prefixed commit per cycle step. `update-harness` pulls the latest plugins. `reference` holds the canons every skill reads first. |
 | `language` | Language learning: `tutor <language>` corrects your most important mistake whenever you write in that language. |
 
-Each skill carries its own description, which `/plugin` and `/help` list in a
-project that has the plugin installed.
+Skills are invoked as `/<plugin>:<skill>`, for example `/core:commit`. Each
+skill carries its own description, which `/help` lists in a project that has
+the plugin installed.
 
 ## Use it in a project
 
-Two steps: register the marketplace, then install the plugin. The install is
-what enables the plugin — you don't hand-edit `enabledPlugins`.
-
-Both commands take `--scope`:
-
-| Scope | Written to | Who gets it |
-| --- | --- | --- |
-| `user` (default) | `~/.claude/settings.json` | You, in every project |
-| `project` | `.claude/settings.json` | Committed; everyone on the repo |
-| `local` | `.claude/settings.local.json` | You, this repo only |
-
 ### From your shell
 
-Scriptable, no prompts:
+One command registers the marketplace and installs the plugin:
+
+```bash
+claude plugin install core@shared-harness --marketplace joehuang610154/shared-harness --scope project
+```
+
+Or as two steps, which is what the one-liner does for you:
 
 ```bash
 claude plugin marketplace add joehuang610154/shared-harness --scope project
@@ -42,8 +37,16 @@ claude plugin marketplace add joehuang610154/shared-harness --scope project
 claude plugin install core@shared-harness --scope project
 ```
 
-Use `--scope user` instead if you want the harness in every project on this
-machine without touching any repo.
+Both commands take `--scope`:
+
+| Scope | Written to | Who gets it |
+| --- | --- | --- |
+| `user` (default) | `~/.claude/settings.json` | You, in every project |
+| `project` | `.claude/settings.json` | Committed; everyone on the repo |
+| `local` | `.claude/settings.local.json` | You, this repo only |
+
+Use `--scope user` to have the harness in every project on this machine
+without touching any repo.
 
 ### From inside Claude Code
 
@@ -55,13 +58,13 @@ machine without touching any repo.
 /plugin install core@shared-harness
 ```
 
-`/plugin install` opens the plugin's detail view and asks for the scope. Run
-`/plugin` on its own for the full manager — Discover, Installed, Marketplaces,
-Errors.
+`/plugin install` asks for the scope. `/plugin` on its own opens the full
+manager: Discover, Installed, Marketplaces, Errors.
 
 ### What gets written
 
-With `--scope project`, both keys land in the project's `.claude/settings.json`:
+The install is what enables the plugin — nothing is hand-edited. At `project`
+scope, `.claude/settings.json` ends up with:
 
 ```json
 {
@@ -74,47 +77,62 @@ With `--scope project`, both keys land in the project's `.claude/settings.json`:
 }
 ```
 
-You *can* write this by hand — it's a plain settings file, and the keys merge
-with whatever else is in there. The commands are just less error-prone.
+At `user` scope only `enabledPlugins` lands in `~/.claude/settings.json`; the
+marketplace itself is registered on the machine, and `claude plugin marketplace
+list` shows it. The keys merge with whatever else the settings file holds.
 
 The first time Claude Code opens a project whose committed settings declare a
-marketplace, it shows the workspace-trust dialog. The marketplace registers
-after you trust the folder.
+marketplace, it shows the workspace-trust dialog. Nothing from those settings
+takes effect until the folder is trusted.
 
 ### For collaborators
 
-Committing `.claude/settings.json` registers the marketplace for everyone, but
-since Claude Code v2.1.195 it does not necessarily *install* a plugin on their
-machine — for plugins that resolve to an external source, each person still runs
-`claude plugin install`. Claude Code reports the plugin as not installed and
-prints the exact command. Assume a one-line step per collaborator.
+Committing `.claude/settings.json` enables the plugin for everyone, but it does
+**not** install it. Claude Code fetches a plugin only when the person's own
+settings ask for it, so each clone needs one command:
 
-### Updates
-
-Automatic. Claude Code refreshes marketplaces in the background, and no plugin
-here sets a `version`, `ref`, or `sha`, so projects always follow `main`.
-
-Note that third-party marketplaces have auto-update **disabled** by default;
-turn it on under `/plugin` → **Marketplaces** → select `shared-harness` →
-**Enable auto-update**.
-
-To pull an update immediately:
-
-```
-/plugin marketplace update shared-harness
+```bash
+claude plugin install core@shared-harness --scope project
 ```
 
-Then `/reload-plugins` to apply it without restarting.
+Claude Code says so at startup when a project-enabled plugin is missing and
+prints the command. Until then the plugin does not load.
 
-Or, with `core` installed, run `/core:update-harness`: it refreshes every
-marketplace, updates each installed plugin at its own scope, and reports
-before/after versions.
+## Updates
+
+**Updates are not automatic by default.** Auto-update is on for Anthropic's
+official marketplace and off for every other one, this one included. Turn it on
+per machine under `/plugin` → **Marketplaces** → `shared-harness` →
+**Enable auto-update**. With it on, Claude Code refreshes the marketplace and
+updates its installed plugins shortly after the first message of a session.
+
+To pull an update by hand, refresh the marketplace, then update the plugin:
+
+```bash
+claude plugin marketplace update shared-harness
+```
+
+```bash
+claude plugin update core@shared-harness
+```
+
+Refreshing the marketplace alone updates nothing that is installed. `update`
+finds the scope the plugin is installed at on its own. The new version loads at
+the next start, or right away after `/reload-plugins` inside a session.
+
+With `core` installed, `/core:update-harness` does the same for every
+marketplace and every installed plugin, and reports before/after versions.
+
+Versions are commit SHAs: `claude plugin list` shows `Version: 0fd4818ed69e`,
+the short hash of the `main` commit the plugin was installed from.
 
 ## What this marketplace does *not* ship
 
-A shared `CLAUDE.md`. Plugins can carry skills, agents, commands, hooks, MCP and
-LSP servers, monitors, and executables — but Claude Code has no mechanism for a
-plugin to supply project memory. Each project writes its own `CLAUDE.md`.
+A shared `CLAUDE.md`. Plugins carry skills, agents, commands, hooks, MCP and LSP
+servers, monitors, and executables, but a `CLAUDE.md` inside a plugin is never
+loaded as context — `claude plugin validate` warns about one. Each project
+writes its own `CLAUDE.md`; a rule that should travel with the harness goes in a
+skill.
 
 ## Adding a plugin
 
@@ -128,8 +146,10 @@ plugin to supply project memory. Each project writes its own `CLAUDE.md`.
    }
    ```
 
-2. Add component directories at the **plugin root** — `skills/`, `agents/`,
-   `hooks/`. Never inside `.claude-plugin/`; only `plugin.json` goes there.
+2. Add component directories at the **plugin root** — `skills/<skill>/SKILL.md`,
+   `agents/`, `hooks/hooks.json`. Never inside `.claude-plugin/`; only
+   `plugin.json` goes there, and misplaced components fail silently. Prefer
+   `skills/` over the older `commands/`.
 
 3. Register it in `.claude-plugin/marketplace.json`:
 
@@ -137,7 +157,10 @@ plugin to supply project memory. Each project writes its own `CLAUDE.md`.
    { "name": "<name>", "source": "./plugins/<name>", "description": "..." }
    ```
 
-4. Omit `version` everywhere, or consuming projects stop auto-updating.
+   The source is relative to the repo root and starts with `./`.
+
+4. Omit `version`, `ref`, and `sha` everywhere. A version pins consuming
+   projects until it is bumped; without one they follow `main`.
 
 5. Validate and test:
 
@@ -149,4 +172,7 @@ plugin to supply project memory. Each project writes its own `CLAUDE.md`.
    claude --plugin-dir ./plugins/<name>
    ```
 
-Skills are invoked as `/<plugin>:<skill>`.
+   `validate` passes with two warnings, one per plugin, about the missing
+   `version`. That is deliberate, so CI runs it without `--strict`.
+   `--plugin-dir` loads the plugin for one session without installing it;
+   `/reload-plugins` picks up edits.
